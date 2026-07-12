@@ -1,9 +1,27 @@
+"""
+gmail_server.py
+================
+An MCP server that exposes your Gmail inbox as MCP *tools*.
 
+WHAT THIS SERVER EXPOSES (its "capabilities"):
+  Tools:
+    - list_emails(query, max_results, days_back, from_person, to_person)
+    - get_email_body(message_id)
+    - create_email_draft(to, subject, body)   -> creates a DRAFT, never sends
+    - send_last_draft()                        -> sends the most recent draft
+    - discard_last_draft()                      -> deletes the pending draft
+
+Both read tools are intentionally GENERIC (not "find_job_emails"). The DOMAIN
+INTELLIGENCE (knowing what a job-application email looks like, constructing
+the right Gmail search query) lives in the AGENT/LLM layer, not the server.
+"""
 
 import base64
+import json
 import os
 import sys
 from datetime import datetime, timedelta
+from email.mime.text import MIMEText
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -19,18 +37,23 @@ load_dotenv()
 # ---------------------------------------------------------------------------
 # CONFIG
 # ---------------------------------------------------------------------------
-# Read-only scope: this server can NEVER send, delete, or modify email.
-# Least-privilege is the right default for any MCP server touching real data.
-SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+# gmail.readonly: search/read emails (list_emails, get_email_body).
+# gmail.compose: create/send/delete DRAFTS only - does NOT grant permission
+#   to modify/delete existing real messages. Together these are still
+#   least-privilege for what this server needs to do.
+# NOTE: adding a new scope requires deleting credentials/token.json once so
+# the OAuth consent screen re-prompts and re-authorizes with the new scope.
+SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.compose",
+]
 
 CREDENTIALS_PATH = os.getenv("GMAIL_CREDENTIALS_PATH", "credentials/credentials.json")
 TOKEN_PATH = os.getenv("GMAIL_TOKEN_PATH", "credentials/token.json")
 
+
 # ---------------------------------------------------------------------------
-# GOOGLE OAUTH — see "Concept 1" in the chat explanation.
-# This function is called once per process start. It reuses a cached
-# refresh token if present; otherwise it opens a browser for the one-time
-# consent screen.
+# GOOGLE OAUTH - see "Concept 1" from earlier in the chat.
 # ---------------------------------------------------------------------------
 def get_gmail_service():
     creds: Optional[Credentials] = None
@@ -38,7 +61,6 @@ def get_gmail_service():
     if os.path.exists(TOKEN_PATH):
         creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
 
-    # Refresh expired token silently, or run the interactive flow the first time
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
@@ -53,7 +75,6 @@ def get_gmail_service():
             flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_PATH, SCOPES)
             creds = flow.run_local_server(port=0)  # opens your browser
 
-        # Cache the refresh token so future runs skip the browser step
         os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
         with open(TOKEN_PATH, "w") as token_file:
             token_file.write(creds.to_json())
@@ -61,15 +82,8 @@ def get_gmail_service():
     return build("gmail", "v1", credentials=creds)
 
 
-# Build the Gmail service ONCE at server startup (not per-tool-call)
 gmail_service = get_gmail_service()
 
-# ---------------------------------------------------------------------------
-# MCP SERVER — FastMCP turns a plain Python function into an MCP tool via a
-# decorator. It auto-generates the JSON Schema for the tool's inputSchema
-# from your function's type hints, and the docstring becomes the tool
-# "description" the LLM sees when deciding whether to call it.
-# ---------------------------------------------------------------------------
 mcp = FastMCP("gmail-server")
 
 
@@ -143,10 +157,9 @@ def list_emails(
             "from": headers.get("From", ""),
             "subject": headers.get("Subject", ""),
             "date": headers.get("Date", ""),
-            "snippet": snippet[:120],  # truncate - full body is available via get_email_body
+            "snippet": snippet[:120],
         })
 
-    import json
     return json.dumps({"query_used": full_query, "count": len(emails), "emails": emails}, indent=2)
 
 
@@ -172,7 +185,7 @@ def get_email_body(message_id: str) -> str:
 def _extract_plain_text(payload: dict) -> str:
     """
     Recursively walk the MIME part tree to find a text/plain part and
-    base64url-decode it. See "Concept 2: MIME" in the chat explanation.
+    base64url-decode it. See "Concept 2: MIME" from earlier in the chat.
     """
     if payload.get("mimeType") == "text/plain" and "data" in payload.get("body", {}):
         data = payload["body"]["data"]
@@ -186,11 +199,108 @@ def _extract_plain_text(payload: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# BONUS: the "prompts" MCP primitive (mentioned in the earlier guide).
-# A prompt is a reusable, parameterized template the SERVER ships, that a
-# client can fetch and hand to the LLM. This isn't required for the demo to
-# work, but shows the third server-side primitive in action.
+# SENDING EMAIL - draft-then-confirm pattern.
+#
+# _last_draft holds the most recently created draft's details IN THE SERVER
+# PROCESS's memory, not in the LLM's context, since asking a small free-tier
+# model to remember and pass back a draft ID turn-to-turn is fragile.
+# send_last_draft/discard_last_draft take NO id argument at all.
 # ---------------------------------------------------------------------------
+_last_draft = {"id": None, "to": None, "subject": None, "body": None}
+
+
+@mcp.tool()
+def create_email_draft(to: str, subject: str, body: str) -> str:
+    """
+    Create a Gmail DRAFT. This does NOT send anything - it only saves a draft
+    you can review. ALWAYS use this tool (never send_last_draft) the first
+    time a user asks you to email someone, and show them the draft's to/
+    subject/body afterwards. Only call send_last_draft in a LATER turn, after
+    the user has explicitly confirmed (e.g. "yes send it", "looks good, send").
+
+    Args:
+      to: recipient's email address.
+      subject: a concise, appropriate subject line - write this yourself
+        based on what the user described the email should be about.
+      body: the FULL email body - write a complete, well-formatted, polite
+        email (greeting, a couple of sentences of substance, sign-off) based
+        on the user's short description. Don't just restate their description
+        verbatim; actually compose a proper email from it.
+
+    Returns a JSON string with the draft's id/to/subject/body so you can show
+    the user exactly what will be sent before they confirm.
+    """
+    message = MIMEText(body)
+    message["to"] = to
+    message["subject"] = subject
+
+    encoded_message = base64.urlsafe_b64encode(message.as_bytes()).decode()
+    draft = (
+        gmail_service.users()
+        .drafts()
+        .create(userId="me", body={"message": {"raw": encoded_message}})
+        .execute()
+    )
+
+    _last_draft.update({"id": draft["id"], "to": to, "subject": subject, "body": body})
+
+    return json.dumps({
+        "draft_id": draft["id"],
+        "to": to,
+        "subject": subject,
+        "body": body,
+        "note": (
+            "This is a DRAFT only - nothing has been sent. Show this to the "
+            "user and wait for their explicit confirmation before calling "
+            "send_last_draft."
+        ),
+    }, indent=2)
+
+
+@mcp.tool()
+def send_last_draft() -> str:
+    """
+    Send the most recently created draft (from create_email_draft).
+    ONLY call this after the user has explicitly confirmed in their own
+    message that they want it sent. Never call this in the same turn you
+    created the draft, and never call it on your own initiative.
+    """
+    if not _last_draft["id"]:
+        return "There is no pending draft to send. Create one first with create_email_draft."
+
+    sent = (
+        gmail_service.users()
+        .drafts()
+        .send(userId="me", body={"id": _last_draft["id"]})
+        .execute()
+    )
+    sent_to = _last_draft["to"]
+    sent_subject = _last_draft["subject"]
+    _last_draft.update({"id": None, "to": None, "subject": None, "body": None})
+
+    return json.dumps({
+        "status": "sent",
+        "to": sent_to,
+        "subject": sent_subject,
+        "gmail_message_id": sent.get("id"),
+    })
+
+
+@mcp.tool()
+def discard_last_draft() -> str:
+    """
+    Discard (permanently delete) the most recently created draft WITHOUT
+    sending it. Call this if the user says they don't want to send it,
+    want to cancel, or want to start over with a different draft.
+    """
+    if not _last_draft["id"]:
+        return "There is no pending draft to discard."
+
+    gmail_service.users().drafts().delete(userId="me", id=_last_draft["id"]).execute()
+    _last_draft.update({"id": None, "to": None, "subject": None, "body": None})
+    return "Draft discarded - nothing was sent."
+
+
 @mcp.prompt()
 def find_job_application_emails(days_back: int = 60) -> str:
     """Prompt template: instructions for finding job-application emails."""
@@ -203,7 +313,4 @@ def find_job_application_emails(days_back: int = 60) -> str:
 
 
 if __name__ == "__main__":
-    # stdio: the LangGraph host spawns this file as a subprocess and talks
-    # over stdin/stdout. NEVER print() debug output here - only sys.stderr,
-    # or you'll corrupt the JSON-RPC stream on stdout.
     mcp.run(transport="stdio")

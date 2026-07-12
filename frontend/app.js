@@ -148,7 +148,16 @@ inputEl.addEventListener('keydown', (e) => {
 });
 
 document.querySelectorAll('.suggestion-card').forEach((card) => {
-  card.addEventListener('click', () => sendMessage(card.dataset.query));
+  card.addEventListener('click', () => {
+    if (card.dataset.mode === 'fill') {
+      // Template needs editing (recipient/description) - fill the box, don't send yet
+      inputEl.value = card.dataset.query;
+      inputEl.focus();
+      inputEl.setSelectionRange(0, inputEl.value.length);
+    } else {
+      sendMessage(card.dataset.query);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

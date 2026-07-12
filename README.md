@@ -209,3 +209,46 @@ Just re-run `python backend\setup_auth.py` - it overwrites the old hash/secret.
 Note this also invalidates any currently logged-in session (old cookies won't
 verify against a new secret), which is the correct/expected behavior.
 
+---
+
+## 8. Sending email (draft-then-confirm)
+
+The agent can now compose and send emails, through two new MCP tools in
+`gmail_server.py`: `create_email_draft` and `send_last_draft` (plus
+`discard_last_draft` to cancel). It never sends anything in one shot -
+it always creates a Gmail draft first, shows it to you in chat, and only
+sends after you reply with something like "yes, send it".
+
+### One-time re-authorization required
+
+Sending requires a broader OAuth scope (`gmail.compose`, in addition to your
+existing `gmail.readonly`). Since your cached `credentials/token.json` was
+issued for the old, narrower scope, you need to force one fresh consent:
+
+```powershell
+del credentials\token.json
+```
+
+Next time you run the app (`uvicorn backend.server:app --reload --port 8000`
+and then send any message), the Gmail MCP server will notice there's no
+valid token and pop your browser open for a new consent screen - this time
+it'll also ask permission to "compose and send email on your behalf". Approve
+it, and a new `token.json` covering both scopes gets cached, same as before.
+
+### Example flow
+
+```
+You:   Send an email to priya@example.com about following up on my
+       interview from last week
+Agent: Here's the draft I've prepared:
+         To: priya@example.com
+         Subject: Following Up on Our Interview
+         Body: Hi Priya, ...
+       Want me to send this, or should I change anything?
+You:   looks good, send it
+Agent: Sent! ...
+```
+
+If you say "actually don't send that" instead, the agent calls
+`discard_last_draft` and nothing is sent.
+

@@ -14,7 +14,7 @@
 <!-- LOGIN SCREEN -->
 <div id="login-screen" class="login-screen">
   <form id="login-form" class="login-card">
-    <div class="login-logo">✉️</div>
+    <div class="login-logo"><img src="gmail.png" alt="" /></div>
     <h1>Mail-chan</h1>
     <p class="login-subtitle">Enter the password to access your Gmail agent</p>
     <input id="password-input" type="password" placeholder="Password" autocomplete="current-password" required />
@@ -27,8 +27,8 @@
 <div id="app" class="app hidden">
   <aside class="sidebar">
     <div class="sidebar-header">
-      <span class="gmail-icon">✉️</span>
-      <span id="sidebar-title">Mail-chan</span>
+      <span class="gmail-icon"><img src="/gmail.png" alt="Gmail" /></span>
+      <span id="sidebar-title">yash.tushar13@gmail.com</span>
     </div>
 
     <div class="suggestion-card" data-query="Ask anything about your emails">
@@ -39,6 +39,10 @@
       <span class="suggestion-icon suggestion-icon-mail">📧</span>
       <span>Summarise my mails for the today</span>
     </div>
+    <div class="suggestion-card" data-mode="fill" data-query="Send an email to [email address] about [what it should say]">
+      <span class="suggestion-icon suggestion-icon-compose">✍️</span>
+      <span>Send a mail to someone</span>
+    </div>
 
     <div class="sidebar-spacer"></div>
 
@@ -46,7 +50,7 @@
       <div class="profile-avatar" id="profile-avatar">Y</div>
       <div class="profile-info">
         <div id="display-name" class="profile-name">Yash Rane</div>
-        <div id="display-email" class="profile-email">yashrane@gmail.com</div>
+        <div id="display-email" class="profile-email">yash.tushar13@gmail.com</div>
       </div>
     </div>
     <button id="logout-btn" class="signout-btn">
