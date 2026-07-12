@@ -1,0 +1,23 @@
+# --- Secrets: never commit these ---
+.env
+credentials/credentials.json
+credentials/token.json
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+
+# --- Python ---
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# --- Editor/OS ---
+.vscode/
+.DS_Store
+Thumbs.db
+
+# --- Logs ---
+*.log
