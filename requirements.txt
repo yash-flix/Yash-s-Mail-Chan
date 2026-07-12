@@ -1,0 +1,22 @@
+# --- MCP core ---
+mcp>=1.6.0
+
+# --- LangGraph + LangChain <-> MCP bridge ---
+langgraph>=0.2.60
+langchain-mcp-adapters>=0.1.0
+langchain-groq>=0.2.0
+
+# --- Gmail API (Google) ---
+google-auth>=2.29.0
+google-auth-oauthlib>=1.2.0
+google-auth-httplib2>=0.2.0
+google-api-python-client>=2.126.0
+
+# --- utils ---
+python-dotenv>=1.0.0
+
+# --- Web backend + auth ---
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+itsdangerous>=2.2.0
+bcrypt>=4.2.0

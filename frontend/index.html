@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mail-chan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen" class="login-screen">
+  <form id="login-form" class="login-card">
+    <div class="login-logo">✉️</div>
+    <h1>Mail-chan</h1>
+    <p class="login-subtitle">Enter the password to access your Gmail agent</p>
+    <input id="password-input" type="password" placeholder="Password" autocomplete="current-password" required />
+    <button type="submit">Unlock</button>
+    <div id="login-error" class="login-error"></div>
+  </form>
+</div>
+
+<!-- MAIN APP -->
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <span class="gmail-icon">✉️</span>
+      <span id="sidebar-title">Mail-chan</span>
+    </div>
+
+    <div class="suggestion-card" data-query="Ask anything about your emails">
+      <span class="suggestion-icon suggestion-icon-chat">💬</span>
+      <span>Ask anything about your emails</span>
+    </div>
+    <div class="suggestion-card" data-query="Summarise my mails for the today">
+      <span class="suggestion-icon suggestion-icon-mail">📧</span>
+      <span>Summarise my mails for the today</span>
+    </div>
+
+    <div class="sidebar-spacer"></div>
+
+    <div class="profile-card">
+      <div class="profile-avatar" id="profile-avatar">Y</div>
+      <div class="profile-info">
+        <div id="display-name" class="profile-name">Yash Rane</div>
+        <div id="display-email" class="profile-email">yashrane@gmail.com</div>
+      </div>
+    </div>
+    <button id="logout-btn" class="signout-btn">
+      <span>↩</span> Sign out
+    </button>
+  </aside>
+
+  <main class="chat-main">
+    <header class="chat-header">
+      <h1 id="chat-title">Mail-chan</h1>
+      <span class="settings-icon">⚙️</span>
+    </header>
+
+    <div id="messages" class="messages">
+      <div class="bubble-row assistant">
+        <div class="avatar assistant">💬</div>
+        <div class="bubble">Hi! 👋<br/>Ask me anything about your emails or try one of the suggestions.</div>
+      </div>
+    </div>
+
+    <div class="input-bar">
+      <input id="chat-input" type="text" placeholder="Ask me anything about your emails..." autocomplete="off" />
+      <button id="send-btn" aria-label="Send">➤</button>
+    </div>
+    <div class="footer-note">🔒 Your data is private and secure. Only you can see your emails.</div>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
